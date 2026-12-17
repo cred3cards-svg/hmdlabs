@@ -5,13 +5,15 @@ import { franchiseSignupSchema } from "@/lib/franchise-signup-schema";
 import { PARTNER_PROFILES } from "@/lib/franchise-campaign";
 import { sendLeadAlert } from "@/lib/lead-notify";
 import { sendServerEvent } from "@/lib/meta-capi";
+import { pushLeadToZohoCrm } from "@/lib/zoho-crm";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
 const DUPLICATE_WINDOW_MS = 30 * 60 * 1000;
 
-/** Campaign-page signup: validate, save the lead, email the team, tell Meta. */
+/** Campaign-page signup: validate, save the lead, add it to Zoho CRM, email the team, tell Meta. */
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
@@ -81,42 +83,54 @@ export async function POST(req: NextRequest) {
     console.error("[franchise-signup] DB save failed:", err);
   }
 
-  // The email goes out even when the DB save failed, so the lead is never lost.
-  const tasks: Promise<unknown>[] = [
-    sendLeadAlert({
-      id: leadId,
-      name,
-      phone,
-      district,
-      town: town || undefined,
-      profile: profile.label,
-      source,
-      campaign: utm.utm_campaign,
-      pageUrl,
-      savedToDb: !dbError,
-    }),
-  ];
-  if (typeof body.eventId === "string" && body.eventId) {
-    tasks.push(
-      sendServerEvent(
-        "Lead",
-        body.eventId,
-        pageUrl || req.headers.get("referer") || req.url,
-        {
-          ph: [`91${phone}`],
-          fn: [name.split(/\s+/)[0]],
-          ct: [district],
-          client_ip_address: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined,
-          client_user_agent: req.headers.get("user-agent") || undefined,
-        },
-        { content_name: "Franchise campaign signup", content_category: profile.value },
-      ),
-    );
-  }
-  const [email] = await Promise.allSettled(tasks);
-  const emailSent = email.status === "fulfilled" && (email.value as { sent: boolean }).sent;
+  // Meta runs alongside; CRM first so the email can say whether the lead reached Zoho CRM.
+  const capi =
+    typeof body.eventId === "string" && body.eventId
+      ? sendServerEvent(
+          "Lead",
+          body.eventId,
+          pageUrl || req.headers.get("referer") || req.url,
+          {
+            ph: [`91${phone}`],
+            fn: [name.split(/\s+/)[0]],
+            ct: [district],
+            client_ip_address: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined,
+            client_user_agent: req.headers.get("user-agent") || undefined,
+          },
+          { content_name: "Franchise campaign signup", content_category: profile.value },
+        ).catch((err) => console.error("[franchise-signup] CAPI failed:", err))
+      : Promise.resolve();
 
-  if (dbError && !emailSent) {
+  const crm = await pushLeadToZohoCrm({
+    name,
+    phone,
+    district,
+    town: town || undefined,
+    profile: profile.label,
+    source,
+    campaign: utm.utm_campaign,
+    utm,
+    siteLeadId: leadId,
+  });
+
+  // The email goes out even when the DB save failed, so the lead is never lost.
+  const email = await sendLeadAlert({
+    id: leadId,
+    name,
+    phone,
+    district,
+    town: town || undefined,
+    profile: profile.label,
+    source,
+    campaign: utm.utm_campaign,
+    pageUrl,
+    savedToDb: !dbError,
+    inCrm: crm.pushed,
+  });
+  await capi;
+  const emailSent = email.sent;
+
+  if (dbError && !emailSent && !crm.pushed) {
     return NextResponse.json({ message: "Could not save your application" }, { status: 500 });
   }
   return NextResponse.json({ success: true });

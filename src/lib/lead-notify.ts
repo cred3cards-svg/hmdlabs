@@ -3,7 +3,12 @@ import nodemailer from "nodemailer";
 /**
  * Emails the team when a franchise lead arrives.
  *
- * Env (set in Vercel, never in the repo):
+ * First choice: the Zoho Mail incoming webhook "HMD Franchise Leads" (Zoho Mail → Settings →
+ * Developer space → Webhooks, post format Mail). It drops the alert into the Zoho Mail inbox.
+ *   ZOHO_MAIL_WEBHOOK_URL  the URL Zoho shows once when the webhook is generated (it holds a key:
+ *                          Vercel only, never the repo)
+ *
+ * Fallback, used only when the webhook is not set or fails: plain SMTP.
  *   LEAD_NOTIFY_EMAIL  who gets the alert; comma-separate several addresses
  *   SMTP_HOST          e.g. smtp.gmail.com
  *   SMTP_PORT          465 (SSL) or 587 (STARTTLS); default 465
@@ -23,34 +28,29 @@ export interface LeadAlert {
   campaign?: string | null;
   pageUrl?: string;
   savedToDb: boolean;
+  /** true when Zoho CRM accepted the lead (see zoho-crm.ts for what that does and does not prove) */
+  inCrm?: boolean;
 }
+
+type SendResult = { sent: boolean; via?: "zoho-webhook" | "smtp"; reason?: string };
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function leadEmailConfigured() {
+export function smtpConfigured() {
   return Boolean(
     process.env.LEAD_NOTIFY_EMAIL && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS,
   );
 }
 
-export async function sendLeadAlert(lead: LeadAlert): Promise<{ sent: boolean; reason?: string }> {
-  if (!leadEmailConfigured()) {
-    console.warn("[lead-notify] Email not configured (LEAD_NOTIFY_EMAIL / SMTP_*). Lead:", lead.id ?? lead.phone);
-    return { sent: false, reason: "not-configured" };
-  }
+export function leadEmailConfigured() {
+  return Boolean(process.env.ZOHO_MAIL_WEBHOOK_URL) || smtpConfigured();
+}
 
-  const port = Number(process.env.SMTP_PORT || 465);
-  const transport = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port,
-    secure: port === 465,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-    connectionTimeout: 8_000,
-    greetingTimeout: 8_000,
-    socketTimeout: 10_000,
-  });
+const ZOHO_CRM_LEADS = "https://crm.zoho.in/crm/org60101158662/tab/Leads";
 
+/** Subject, HTML and plain-text body of the alert; shared by both senders. */
+export function renderLeadAlert(lead: LeadAlert) {
   const when = new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     dateStyle: "medium",
@@ -71,6 +71,7 @@ export async function sendLeadAlert(lead: LeadAlert): Promise<{ sent: boolean; r
     ["Source", esc([lead.source, lead.campaign].filter(Boolean).join(" / "))],
     ["Received", `${when} IST`],
     ["Lead ID", lead.id ? esc(lead.id) : "<b style=\"color:#b91c1c\">Not saved to the database, copy these details now</b>"],
+    ["Zoho CRM", lead.inCrm ? `Sent to <a href="${ZOHO_CRM_LEADS}">CRM Leads</a>` : "<b style=\"color:#b91c1c\">Not sent to Zoho CRM</b>"],
   ];
 
   const html = `<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#111827">
@@ -87,7 +88,7 @@ export async function sendLeadAlert(lead: LeadAlert): Promise<{ sent: boolean; r
         )
         .join("")}
     </table>
-    <p style="font-size:12px;color:#6b7280;margin-top:14px">All franchise leads are also in the admin dashboard under Leads &amp; CRM → Franchise Leads.</p>
+    <p style="font-size:12px;color:#6b7280;margin-top:14px">Every franchise lead is also in the website admin under Leads &amp; CRM → Franchise Leads.</p>
   </div></body></html>`;
 
   const text = [
@@ -99,19 +100,67 @@ export async function sendLeadAlert(lead: LeadAlert): Promise<{ sent: boolean; r
     `Source: ${[lead.source, lead.campaign].filter(Boolean).join(" / ")}`,
     `Received: ${when} IST`,
     `Lead ID: ${lead.id ?? "NOT SAVED TO DATABASE - copy these details now"}`,
+    `Zoho CRM: ${lead.inCrm ? `sent to CRM Leads (${ZOHO_CRM_LEADS})` : "NOT sent"}`,
   ].join("\n");
 
+  const subject = `New franchise lead: ${lead.name} · ${lead.district}${lead.savedToDb ? "" : " (NOT SAVED)"}`;
+  return { subject, html, text };
+}
+
+/** Zoho Mail incoming webhook: JSON {subject, content}; the content is the HTML body. */
+async function sendViaZohoWebhook(lead: LeadAlert): Promise<SendResult> {
+  const { subject, html } = renderLeadAlert(lead);
+  try {
+    const res = await fetch(process.env.ZOHO_MAIL_WEBHOOK_URL!, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subject, content: html }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.ok) return { sent: true, via: "zoho-webhook" };
+    console.error("[lead-notify] Zoho webhook rejected:", res.status, (await res.text()).slice(0, 300));
+    return { sent: false, reason: `zoho-${res.status}` };
+  } catch (err) {
+    console.error("[lead-notify] Zoho webhook failed:", err);
+    return { sent: false, reason: "zoho-request-failed" };
+  }
+}
+
+async function sendViaSmtp(lead: LeadAlert): Promise<SendResult> {
+  const { subject, html, text } = renderLeadAlert(lead);
+  const port = Number(process.env.SMTP_PORT || 465);
+  const transport = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    secure: port === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    connectionTimeout: 8_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 10_000,
+  });
   try {
     await transport.sendMail({
       from: process.env.SMTP_FROM || `"HMD Labs Leads" <${process.env.SMTP_USER}>`,
       to: process.env.LEAD_NOTIFY_EMAIL,
-      subject: `New franchise lead: ${lead.name} · ${lead.district}${lead.savedToDb ? "" : " (NOT SAVED)"}`,
+      subject,
       text,
       html,
     });
-    return { sent: true };
+    return { sent: true, via: "smtp" };
   } catch (err) {
-    console.error("[lead-notify] Send failed:", err);
-    return { sent: false, reason: "send-failed" };
+    console.error("[lead-notify] SMTP send failed:", err);
+    return { sent: false, reason: "smtp-send-failed" };
   }
+}
+
+export async function sendLeadAlert(lead: LeadAlert): Promise<SendResult> {
+  if (!leadEmailConfigured()) {
+    console.warn("[lead-notify] Email not configured (ZOHO_MAIL_WEBHOOK_URL or SMTP_*). Lead:", lead.id ?? lead.phone);
+    return { sent: false, reason: "not-configured" };
+  }
+  if (process.env.ZOHO_MAIL_WEBHOOK_URL) {
+    const viaZoho = await sendViaZohoWebhook(lead);
+    if (viaZoho.sent || !smtpConfigured()) return viaZoho;
+  }
+  return sendViaSmtp(lead);
 }
