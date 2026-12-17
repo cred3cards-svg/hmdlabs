@@ -1,0 +1,77 @@
+/* "Fastest reporting" card: a sample dot runs Collected → At lab → Tested → Report out in a 3.2 s loop. */
+
+.track {
+  position: relative;
+}
+
+.line {
+  position: absolute;
+  left: 12.5%;
+  right: 12.5%;
+  top: 22px;
+  height: 2px;
+  background: #bbdffe; /* brand-200 */
+}
+
+.dotLane {
+  position: absolute;
+  left: 12.5%;
+  right: 12.5%;
+  top: 17px;
+  height: 12px;
+}
+
+.dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 9999px;
+  background: #ff7f0a; /* accent-500 */
+  box-shadow: 0 0 0 4px rgba(255, 127, 10, 0.25);
+  animation: travel 3.2s linear infinite;
+}
+
+@keyframes travel {
+  0% { left: 0%; opacity: 0; }
+  5% { opacity: 1; }
+  80% { left: 100%; opacity: 1; }
+  92% { left: 100%; opacity: 0; }
+  100% { left: 100%; opacity: 0; }
+}
+
+.node {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 46px;
+  width: 46px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #fff;
+  color: #8dcafd; /* brand-300 */
+  box-shadow: inset 0 0 0 2px #bbdffe;
+  animation-duration: 3.2s;
+  animation-iteration-count: infinite;
+  animation-timing-function: steps(1, end);
+}
+
+.n0 { animation-name: lit0; }
+.n1 { animation-name: lit1; }
+.n2 { animation-name: lit2; }
+.n3 { animation-name: lit3; }
+
+/* Each node lights when the dot reaches it (0%, 26.7%, 53.3%, 80% of the loop) and resets at 95%. */
+@keyframes lit0 { 0% { background: #1259d8; color: #fff; box-shadow: inset 0 0 0 2px #1259d8; } 95% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } }
+@keyframes lit1 { 0% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } 26.7% { background: #1259d8; color: #fff; box-shadow: inset 0 0 0 2px #1259d8; } 95% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } }
+@keyframes lit2 { 0% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } 53.3% { background: #1259d8; color: #fff; box-shadow: inset 0 0 0 2px #1259d8; } 95% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } }
+@keyframes lit3 { 0% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } 80% { background: #16a34a; color: #fff; box-shadow: inset 0 0 0 2px #16a34a; } 95% { background: #fff; color: #8dcafd; box-shadow: inset 0 0 0 2px #bbdffe; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dot { animation: none; left: 100%; }
+  .node { animation: none; background: #1259d8; color: #fff; box-shadow: inset 0 0 0 2px #1259d8; }
+  .n3 { background: #16a34a; box-shadow: inset 0 0 0 2px #16a34a; }
+}

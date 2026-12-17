@@ -423,6 +423,30 @@ CMD ["node", "server.js"]
 
 ---
 
+## Franchise Campaign Page (`/franchise`)
+
+A focused signup page for the WhatsApp franchise campaign: no site navigation, one form, all queries to WhatsApp +91 76858 79723.
+
+- Page: `src/app/(campaign)/franchise/page.tsx`, share image: `opengraph-image.tsx` beside it
+- Form: `src/components/modules/franchise-campaign/SignupForm.tsx`
+- API: `POST /api/franchise/signup` saves a `FranchiseLead` (source `campaign:<utm_source>` or `franchise-landing`), emails the team and sends a Meta `Lead` event
+- Campaign link: `https://www.hmdlabs.in/franchise?utm_source=whatsapp&utm_campaign=<name>` (UTM tags are saved on the lead)
+
+Email alert settings (Vercel → Project → Settings → Environment Variables, Production):
+
+| Variable | Example | Notes |
+|---|---|---|
+| `LEAD_NOTIFY_EMAIL` | `you@example.com` | Who gets the alert; comma-separate several |
+| `SMTP_HOST` | `smtp.gmail.com` | |
+| `SMTP_PORT` | `465` | 465 (SSL) or 587 |
+| `SMTP_USER` | `sender@gmail.com` | Mailbox that sends the alert |
+| `SMTP_PASS` | *(secret)* | For Gmail: an App Password (Google Account → Security → App passwords), not the login password |
+| `SMTP_FROM` | optional | Defaults to `"HMD Labs Leads" <SMTP_USER>` |
+
+Without these the lead is still saved (admin → Franchise Leads) and the log notes that email is not configured. If the database is down, the email still goes out, marked "NOT SAVED".
+
+---
+
 ## Development Commands
 
 ```bash
