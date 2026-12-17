@@ -429,24 +429,29 @@ A focused signup page for the WhatsApp franchise campaign: no site navigation, o
 
 - Page: `src/app/(campaign)/franchise/page.tsx`, share image: `opengraph-image.tsx` beside it
 - Form: `src/components/modules/franchise-campaign/SignupForm.tsx`
-- API: `POST /api/franchise/signup` saves a `FranchiseLead` (source `campaign:<utm_source>` or `franchise-landing`), sends it to Zoho CRM → Leads, emails the team and sends a Meta `Lead` event
+- API: `POST /api/franchise/signup` saves a `FranchiseLead` (source `campaign:<utm_source>` or `franchise-landing`), sends it to Zoho CRM → Leads (which emails the lead owner) and sends a Meta `Lead` event
 - Campaign link: `https://www.hmdlabs.in/franchise?utm_source=whatsapp&utm_campaign=<name>` (UTM tags are saved on the lead)
 
 ### Zoho (India data centre)
 
+Live setup (production): each lead goes to Zoho CRM, and Zoho CRM emails the lead owner.
+
 | Variable (Vercel → Settings → Environment Variables, Production) | Where it comes from |
 |---|---|
-| `ZOHO_MAIL_WEBHOOK_URL` | Zoho Mail → Settings → Developer space → Webhooks → Incoming → "HMD Franchise Leads" (post format Mail). Zoho shows the URL once; if it is lost, click Re-Generate and replace the variable. It holds a key: never commit it. |
 | `ZOHO_CRM_WEBFORM_XNQSJSDP` | Zoho CRM → Setup → Channels → Webforms → "Franchise campaign - hmdlabs.in/franchise" → source code: the `value` of the hidden `xnQsjsdp` input |
 | `ZOHO_CRM_WEBFORM_XMIWTLD` | Same source code: the `value` of the hidden `xmIwtLD` input |
 
-- **Email:** the alert goes through the Zoho Mail webhook into the Zoho Mail inbox (`src/lib/lead-notify.ts`).
 - **CRM:** each lead is posted to the Zoho CRM web form (`src/lib/zoho-crm.ts`): name, mobile, profile and place in Company, city, and a description with district, WhatsApp link, source and UTM tags. Lead Source is "Advertisement", tag `franchise-campaign`, owner the CRM account owner.
+- **Email:** Zoho CRM's "Web to Lead Notification Alert", sent because "Notify Leads Owner" is on in that web form's settings. Turn it off there and no email goes out.
 - Zoho answers the web form the same way whether or not the IDs are right, so after changing them send one test lead and check that it shows up in CRM Leads.
+- The site's own alert email (`src/lib/lead-notify.ts`) is off: none of the variables below is set, so each lead logs "Email not configured". That is expected.
 
-### SMTP backup (optional)
+### Website alert email (off; optional)
 
-Used only when `ZOHO_MAIL_WEBHOOK_URL` is not set or the webhook fails.
+A more detailed alert than Zoho CRM's (WhatsApp button, profile, source, a "NOT SAVED" warning when the database is down). Set one of these to turn it on; the Zoho webhook is tried first, SMTP is the fallback.
+
+- `ZOHO_MAIL_WEBHOOK_URL`: Zoho Mail → Settings → Developer space → Webhooks → Incoming → "HMD Franchise Leads" (post format Mail, currently disabled). Enable it, click Re-Generate, and paste the URL Zoho shows once. It holds a key: never commit it. Turn off "Notify Leads Owner" in the CRM web form to avoid two emails per lead.
+- SMTP:
 
 | Variable | Example | Notes |
 |---|---|---|
@@ -457,7 +462,7 @@ Used only when `ZOHO_MAIL_WEBHOOK_URL` is not set or the webhook fails.
 | `SMTP_PASS` | *(secret)* | For Gmail: an App Password (Google Account → Security → App passwords), not the login password |
 | `SMTP_FROM` | optional | Defaults to `"HMD Labs Leads" <SMTP_USER>` |
 
-A lead counts as received when any one of the database, Zoho CRM or the email takes it. If the database is down, the email still goes out, marked "NOT SAVED".
+A lead counts as received when either the database or Zoho CRM takes it (or the website email, when it is on).
 
 ---
 
