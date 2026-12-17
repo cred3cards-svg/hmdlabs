@@ -82,7 +82,7 @@ export default function SignupForm() {
       }.`,
     );
     return (
-      <div className="rounded-3xl bg-white p-6 sm:p-8 shadow-2xl ring-1 ring-black/5 text-center" aria-live="polite">
+      <div className="rounded-3xl border-t-[6px] border-accent-500 bg-white p-6 sm:p-8 shadow-2xl shadow-brand-950/15 ring-1 ring-black/5 text-center" aria-live="polite">
         <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
           <CheckCircle2 className="h-8 w-8 text-green-600" aria-hidden />
         </div>
@@ -115,7 +115,7 @@ export default function SignupForm() {
     <form
       onSubmit={handleSubmit(onSubmit)}
       noValidate
-      className="relative rounded-3xl bg-white p-5 sm:p-7 shadow-2xl ring-1 ring-black/5"
+      className="relative rounded-3xl border-t-[6px] border-accent-500 bg-white p-5 sm:p-7 shadow-2xl shadow-brand-950/15 ring-1 ring-black/5"
       aria-labelledby="apply-heading"
     >
       <h2 id="apply-heading" className="text-xl font-bold text-gray-900 sm:text-2xl">

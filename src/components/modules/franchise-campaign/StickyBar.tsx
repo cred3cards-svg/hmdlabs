@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { WA_GENERAL } from "@/lib/franchise-campaign";
 import WhatsAppIcon from "./WhatsAppIcon";
 
-/** Phone-only bottom bar: Apply + WhatsApp. Hidden while the hero's own buttons or the form are on screen. */
+/** Phone-only bottom bar: Apply + WhatsApp. Hidden while the hero's own buttons, the form or the closing WhatsApp section are on screen. */
 export default function StickyBar() {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    const watched = ["apply", "hero-cta"]
+    const watched = ["apply", "hero-cta", "contact"]
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => !!el);
     if (!watched.length) return;
